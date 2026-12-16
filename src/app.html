@@ -3,23 +3,21 @@
 <main class="shell">
   <header class="top">
     <a class="wordmark" lang="en" href="./">Exploding Slon<span aria-hidden="true">.</span></a>
-    <div class="top-controls">
-      <span class="capacity">{{ text.capacity(minPlayers, slots.length) }}</span>
-      <div class="language-switch" role="group" [attr.aria-label]="text.language">
-        @for (option of languages; track option.code) {
-          <button type="button" [attr.lang]="option.code" [attr.aria-label]="option.name"
-            [attr.aria-pressed]="language() === option.code" (click)="setLanguage(option.code)">
-            {{ option.label }}
-          </button>
-        }
-      </div>
+    <div class="language-switch" role="group" [attr.aria-label]="text.language">
+      @for (option of languages; track option.code) {
+        <button type="button" [attr.lang]="option.code" [attr.aria-label]="option.name"
+          [attr.aria-pressed]="language() === option.code" (click)="setLanguage(option.code)">
+          {{ option.label }}
+        </button>
+      }
     </div>
   </header>
 
   @if (room.state(); as state) {
-    <section class="heading" aria-labelledby="page-title">
+    <section class="room-heading" aria-labelledby="page-title">
       <h1 id="page-title">{{ state.turnNumber ? text.game : text.room }}</h1>
-      <p class="room-status" aria-live="polite">
+      <p class="room-status" [class.is-game]="state.turnNumber > 0"
+        [class.is-your-turn]="state.turn === state.you && room.status() === 'connected'" aria-live="polite">
         @if (room.busy()) {
           {{ text.reconnecting }}
         } @else if (room.status() === 'idle') {
@@ -34,73 +32,91 @@
       </p>
     </section>
 
-    <section class="panel" aria-labelledby="players-title">
-      <h2 id="players-title">{{ text.players }}</h2>
-      <ol class="seats">
-        @for (index of slots; track index) {
-          @let player = state.players[index];
-          <li class="seat" [class.active-seat]="player && state.turn === player.id">
-            <span class="seat-number" aria-hidden="true">{{ index + 1 }}</span>
-            @if (player) {
-              <span class="seat-name">{{ text.player(index + 1) }}
-                @if (state.you === player.id) { <span class="you">{{ text.you }}</span> }
-                @if (state.host === player.id) { <span class="host">{{ text.host }}</span> }
-              </span>
-              <span class="presence" [class.online]="player.online">{{ player.online ? text.online : text.offline }}</span>
-            } @else {
-              <span class="vacant">{{ state.turnNumber ? text.notPlaying : text.vacant }}</span>
-            }
-          </li>
-        }
-      </ol>
+    <div class="room-details" [class.has-invite]="!state.turnNumber">
+      @if (!state.turnNumber) {
+        <section class="panel invite" aria-labelledby="invite-title">
+          <h2 id="invite-title">{{ text.invite }}</h2>
+          <div class="invite-actions">
+            <input #link [attr.aria-label]="text.inviteLink" type="url" readonly [value]="invite()" (focus)="link.select()">
+            <button type="button" class="secondary" aria-live="polite" (click)="copyInvite(link)">
+              {{ copied() ? text.copied : text.copyLink }}
+            </button>
+          </div>
+        </section>
+      }
 
+      <section class="panel" aria-labelledby="players-title">
+        <h2 id="players-title">{{ text.players }}</h2>
+        <ol class="seats">
+          @for (index of state.turnNumber ? slots.slice(0, state.players.length) : slots; track index) {
+            @let player = state.players[index];
+            <li class="seat" [class.active-seat]="player && state.turn === player.id" [class.empty-seat]="!player">
+              <span class="seat-number" aria-hidden="true">{{ index + 1 }}</span>
+              @if (player) {
+                <span class="seat-identity">
+                  <span class="seat-name">{{ text.player(index + 1) }}</span>
+                  @if (state.you === player.id || state.host === player.id) {
+                    <span class="seat-roles">
+                      @if (state.you === player.id) { <span class="you">{{ text.you }}</span> }
+                      @if (state.host === player.id) { <span>{{ text.host }}</span> }
+                    </span>
+                  }
+                </span>
+                <span class="presence" [class.online]="player.online">{{ player.online ? text.online : text.offline }}</span>
+              } @else {
+                <span class="vacant">{{ text.vacant }}</span>
+              }
+            </li>
+          }
+        </ol>
+      </section>
+
+    </div>
+  } @else {
+    <section class="entry" aria-labelledby="page-title">
+      <div class="entry-copy">
+        <p class="capacity">{{ text.capacity(minPlayers, slots.length) }}</p>
+        @if (room.id()) {
+          <h1 id="page-title">{{ text.invited }}</h1>
+          <p class="intro">{{ text.joinHint }}</p>
+        } @else {
+          <h1 id="page-title">{{ text.gatherFriends }}</h1>
+          <p class="intro">{{ text.createHint }}</p>
+        }
+      </div>
+      <div class="entry-art">
+        <img src="assets/elephant.webp" alt="" fetchpriority="high">
+      </div>
+    </section>
+  }
+
+  <div class="action-bar">
+    @if (room.error(); as error) {
+      <p class="error" role="alert">{{ text.errors[error] ?? text.errors.invalid }}</p>
+    }
+
+    @if (room.state(); as state) {
       @if (room.status() === 'idle') {
         <button type="button" class="primary" (click)="room.join()">{{ text.reconnect }}</button>
       } @else if (state.turnNumber) {
         <button type="button" class="primary" [disabled]="state.turn !== state.you || !canAct()" (click)="room.action('pass')">{{ text.pass }}</button>
       } @else if (state.you === state.host) {
-        <button type="button" class="primary" [disabled]="!canStart()" (click)="room.action('start')">{{ text.start }}</button>
         @if (state.players.length < minPlayers) { <p class="hint">{{ text.minPlayers }}</p> }
         @else if (!canStart() && room.status() === 'connected' && room.pendingRevision() === null) {
           <p class="hint">{{ text.waitingForPlayers }}</p>
         }
+        <button type="button" class="primary" [disabled]="!canStart()" (click)="room.action('start')">{{ text.start }}</button>
       } @else {
         <p class="hint">{{ text.waitingForHost }}</p>
       }
-    </section>
-
-    @if (!state.turnNumber) {
-      <section class="invite" aria-labelledby="invite-title">
-        <h2 id="invite-title">{{ text.invite }}</h2>
-        <div class="invite-actions">
-          <input #link [attr.aria-label]="text.inviteLink" type="url" readonly [value]="invite()" (focus)="link.select()">
-          <button type="button" class="secondary" (click)="copyInvite(link)">{{ copied() ? text.copied : text.copyLink }}</button>
-        </div>
-      </section>
-    }
-  } @else {
-    <section class="heading entry" aria-labelledby="page-title">
+    } @else if (room.api) {
       @if (room.id()) {
-        <h1 id="page-title">{{ text.invited }}</h1>
-        <p>{{ text.joinHint }}</p>
+        <button type="button" class="primary" [disabled]="room.busy()" (click)="room.join()">{{ room.busy() ? text.connecting : text.join }}</button>
       } @else {
-        <h1 id="page-title">{{ text.gatherFriends }}</h1>
-        <p>{{ text.createHint }}</p>
+        <button type="button" class="primary" [disabled]="room.busy()" (click)="room.create()">{{ room.busy() ? text.creating : text.create }}</button>
       }
-
-      @if (room.api) {
-        @if (room.id()) {
-          <button type="button" class="primary" [disabled]="room.busy()" (click)="room.join()">{{ room.busy() ? text.connecting : text.join }}</button>
-        } @else {
-          <button type="button" class="primary" [disabled]="room.busy()" (click)="room.create()">{{ room.busy() ? text.creating : text.create }}</button>
-        }
-      } @else {
-        <p class="hint">{{ text.unavailable }}</p>
-      }
-    </section>
-  }
-
-  @if (room.error(); as error) {
-    <p class="error" role="alert">{{ text.errors[error] ?? text.errors.invalid }}</p>
-  }
+    } @else {
+      <p class="hint">{{ text.unavailable }}</p>
+    }
+  </div>
 </main>
