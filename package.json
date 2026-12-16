@@ -4,7 +4,10 @@
   "private": true,
   "scripts": {
     "start": "ng serve",
-    "build": "ng build"
+    "build": "ng build",
+    "rooms:dev": "wrangler dev --ip localhost --var WEB_ORIGIN:http://localhost:4200",
+    "rooms:check": "tsc --project server/tsconfig.json",
+    "rooms:deploy": "wrangler deploy"
   },
   "dependencies": {
     "@angular/common": "^22.0.0",
@@ -18,6 +21,8 @@
     "@angular/build": "^22.0.0",
     "@angular/cli": "^22.0.0",
     "@angular/compiler-cli": "^22.0.0",
-    "typescript": "~6.0.0"
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "typescript": "~6.0.0",
+    "wrangler": "^4.174.0"
   }
 }

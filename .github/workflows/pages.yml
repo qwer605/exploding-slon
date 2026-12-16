@@ -27,9 +27,11 @@ jobs:
       - uses: actions/configure-pages@v5
         id: pages
       - run: npm ci
-      - run: npm run build -- --base-href "${PAGES_BASE_PATH%/}/"
+      - run: npm run rooms:check
+      - run: npm run build -- --base-href "${PAGES_BASE_PATH%/}/" --define "ROOM_API_URL=\"${ROOM_API_URL}\""
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          ROOM_API_URL: ${{ vars.ROOM_API_URL }}
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist/exploding-slon/browser

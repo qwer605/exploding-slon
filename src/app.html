@@ -1,0 +1,94 @@
+<main class="shell">
+  <header class="top">
+    <a class="wordmark" href="./">Exploding Slon<span aria-hidden="true">.</span></a>
+    <span class="capacity">2–5 игроков</span>
+  </header>
+
+  @if (room.state(); as state) {
+    <section class="heading" aria-labelledby="page-title">
+      <h1 id="page-title">{{ state.turnNumber ? 'Партия' : 'Игровая комната' }}</h1>
+      <p class="room-status" aria-live="polite">
+        @if (room.busy()) {
+          Восстанавливаем соединение…
+        } @else if (room.status() === 'idle') {
+          Соединение потеряно.
+        } @else if (state.turn === state.you) {
+          Ваш ход
+        } @else if (state.turnNumber) {
+          Ход {{ state.turnNumber }} · Игрок {{ turnPlayerNumber() }}
+        } @else {
+          {{ state.players.length }} из {{ slots.length }} мест занято
+        }
+      </p>
+    </section>
+
+    <section class="panel" aria-labelledby="players-title">
+      <h2 id="players-title">Игроки</h2>
+      <ol class="seats">
+        @for (index of slots; track index) {
+          @let player = state.players[index];
+          <li class="seat" [class.active-seat]="player && state.turn === player.id">
+            <span class="seat-number" aria-hidden="true">{{ index + 1 }}</span>
+            @if (player) {
+              <span class="seat-name">Игрок {{ index + 1 }}
+                @if (state.you === player.id) { <span class="you">Вы</span> }
+                @if (state.host === player.id) { <span class="host">Ведущий</span> }
+              </span>
+              <span class="presence" [class.online]="player.online">{{ player.online ? 'В сети' : 'Не в сети' }}</span>
+            } @else {
+              <span class="vacant">{{ state.turnNumber ? 'Не участвует' : 'Свободно' }}</span>
+            }
+          </li>
+        }
+      </ol>
+
+      @if (room.status() === 'idle') {
+        <button type="button" class="primary" (click)="room.join()">Подключиться снова</button>
+      } @else if (state.turnNumber) {
+        <button type="button" class="primary" [disabled]="state.turn !== state.you || !canAct()" (click)="room.action('pass')">Передать ход</button>
+      } @else if (state.you === state.host) {
+        <button type="button" class="primary" [disabled]="!canStart()" (click)="room.action('start')">Начать партию</button>
+        @if (state.players.length < 2) { <p class="hint">Для начала нужно хотя бы два игрока.</p> }
+        @else if (!canStart() && room.status() === 'connected' && room.pendingRevision() === null) {
+          <p class="hint">Ожидаем подключения всех участников.</p>
+        }
+      } @else {
+        <p class="hint">Ведущий начнёт партию, когда все соберутся.</p>
+      }
+    </section>
+
+    @if (!state.turnNumber) {
+      <section class="invite" aria-labelledby="invite-title">
+        <h2 id="invite-title">Пригласить друзей</h2>
+        <div class="invite-actions">
+          <input #link aria-label="Ссылка-приглашение" type="url" readonly [value]="invite()" (focus)="link.select()">
+          <button type="button" class="secondary" (click)="copyInvite(link)">{{ copied() ? 'Скопировано' : 'Копировать ссылку' }}</button>
+        </div>
+      </section>
+    }
+  } @else {
+    <section class="heading entry" aria-labelledby="page-title">
+      @if (room.id()) {
+        <h1 id="page-title">Вас пригласили</h1>
+        <p>Присоединяйтесь к игровой комнате как гость.</p>
+      } @else {
+        <h1 id="page-title">Соберите друзей</h1>
+        <p>Создайте комнату и отправьте ссылку, чтобы сыграть вместе.</p>
+      }
+
+      @if (room.api) {
+        @if (room.id()) {
+          <button type="button" class="primary" [disabled]="room.busy()" (click)="room.join()">{{ room.busy() ? 'Подключаемся…' : 'Войти в комнату' }}</button>
+        } @else {
+          <button type="button" class="primary" [disabled]="room.busy()" (click)="room.create()">{{ room.busy() ? 'Создаём комнату…' : 'Создать комнату' }}</button>
+        }
+      } @else {
+        <p class="hint">Игровой сервер пока недоступен.</p>
+      }
+    </section>
+  }
+
+  @if (room.error(); as error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+</main>
