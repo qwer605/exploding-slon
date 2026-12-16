@@ -4,16 +4,7 @@ import type { RoomAction, RoomError, RoomEvent, RoomView } from '../shared/room'
 
 declare const ROOM_API_URL: string | undefined;
 
-const errors: Record<RoomError, string> = {
-  missing: 'Комната не найдена. Проверьте ссылку или создайте новую комнату.',
-  full: 'В комнате уже пять игроков.',
-  started: 'Партия уже началась.',
-  invalid: 'Не удалось выполнить действие.',
-  stale: 'Состояние комнаты обновилось. Повторите действие.',
-  notHost: 'Начать партию может ведущий.',
-  notReady: 'Для начала нужно хотя бы два игрока. Все участники должны быть онлайн.',
-  notYourTurn: 'Сейчас ход другого игрока.',
-};
+export type RoomClientError = RoomError | 'serverUnreachable' | 'roomDisconnected';
 
 const storageKey = (roomId: string) => `exploding-slon.room.${roomId}`;
 
@@ -28,7 +19,7 @@ export class RoomClient {
   readonly id = signal<string | null>(null);
   readonly state = signal<RoomView | null>(null);
   readonly status = signal<'idle' | 'joining' | 'connecting' | 'connected' | 'reconnecting'>('idle');
-  readonly error = signal('');
+  readonly error = signal<RoomClientError | null>(null);
   readonly pendingRevision = signal<number | null>(null);
   readonly busy = computed(() => this.status() !== 'idle' && this.status() !== 'connected');
 
@@ -40,7 +31,7 @@ export class RoomClient {
       this.id.set(id);
       if (this.api && this.savedToken(id)) void this.enter(id, 'join');
     } else if (id !== null) {
-      this.error.set(errors.missing);
+      this.error.set('missing');
     }
   }
 
@@ -57,7 +48,7 @@ export class RoomClient {
     const state = this.state();
     if (!state || this.socket?.readyState !== WebSocket.OPEN || this.pendingRevision() !== null) return;
 
-    this.error.set('');
+    this.error.set(null);
     this.pendingRevision.set(state.revision);
     this.socket.send(JSON.stringify({ type, revision: state.revision } satisfies RoomAction));
   }
@@ -66,7 +57,7 @@ export class RoomClient {
     if (!this.api || this.busy()) return;
 
     this.status.set('joining');
-    this.error.set('');
+    this.error.set(null);
     const token = this.savedToken(id) ?? crypto.randomUUID();
 
     try {
@@ -78,9 +69,9 @@ export class RoomClient {
         signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) {
-        const { error } = await response.json() as { error: RoomError };
+        const { error } = await response.json() as { error?: RoomError };
         localStorage.removeItem(storageKey(id));
-        this.error.set(errors[error] ?? errors.invalid);
+        this.error.set(error ?? 'invalid');
         this.status.set('idle');
         return;
       }
@@ -92,7 +83,7 @@ export class RoomClient {
       this.status.set('connecting');
       this.connect(id, token);
     } catch {
-      this.error.set('Не удалось подключиться к серверу. Попробуйте ещё раз.');
+      this.error.set('serverUnreachable');
       this.status.set('idle');
     }
   }
@@ -124,7 +115,7 @@ export class RoomClient {
       if (data === 'pong') return;
       const event = JSON.parse(data) as RoomEvent;
       if (event.type === 'error') {
-        this.error.set(errors[event.error]);
+        this.error.set(event.error);
         this.pendingRevision.set(null);
         return;
       }
@@ -142,7 +133,7 @@ export class RoomClient {
       this.pendingRevision.set(null);
       if (!ready && attempt >= 5) {
         this.status.set('idle');
-        this.error.set('Связь с комнатой потеряна. Подключитесь снова.');
+        this.error.set('roomDisconnected');
         return;
       }
 

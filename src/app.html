@@ -1,94 +1,106 @@
+@let text = messages();
+
 <main class="shell">
   <header class="top">
-    <a class="wordmark" href="./">Exploding Slon<span aria-hidden="true">.</span></a>
-    <span class="capacity">2–5 игроков</span>
+    <a class="wordmark" lang="en" href="./">Exploding Slon<span aria-hidden="true">.</span></a>
+    <div class="top-controls">
+      <span class="capacity">{{ text.capacity(minPlayers, slots.length) }}</span>
+      <div class="language-switch" role="group" [attr.aria-label]="text.language">
+        @for (option of languages; track option.code) {
+          <button type="button" [attr.lang]="option.code" [attr.aria-label]="option.name"
+            [attr.aria-pressed]="language() === option.code" (click)="setLanguage(option.code)">
+            {{ option.label }}
+          </button>
+        }
+      </div>
+    </div>
   </header>
 
   @if (room.state(); as state) {
     <section class="heading" aria-labelledby="page-title">
-      <h1 id="page-title">{{ state.turnNumber ? 'Партия' : 'Игровая комната' }}</h1>
+      <h1 id="page-title">{{ state.turnNumber ? text.game : text.room }}</h1>
       <p class="room-status" aria-live="polite">
         @if (room.busy()) {
-          Восстанавливаем соединение…
+          {{ text.reconnecting }}
         } @else if (room.status() === 'idle') {
-          Соединение потеряно.
+          {{ text.disconnected }}
         } @else if (state.turn === state.you) {
-          Ваш ход
+          {{ text.yourTurn }}
         } @else if (state.turnNumber) {
-          Ход {{ state.turnNumber }} · Игрок {{ turnPlayerNumber() }}
+          {{ text.turn(state.turnNumber, turnPlayerNumber()) }}
         } @else {
-          {{ state.players.length }} из {{ slots.length }} мест занято
+          {{ text.seats(state.players.length, slots.length) }}
         }
       </p>
     </section>
 
     <section class="panel" aria-labelledby="players-title">
-      <h2 id="players-title">Игроки</h2>
+      <h2 id="players-title">{{ text.players }}</h2>
       <ol class="seats">
         @for (index of slots; track index) {
           @let player = state.players[index];
           <li class="seat" [class.active-seat]="player && state.turn === player.id">
             <span class="seat-number" aria-hidden="true">{{ index + 1 }}</span>
             @if (player) {
-              <span class="seat-name">Игрок {{ index + 1 }}
-                @if (state.you === player.id) { <span class="you">Вы</span> }
-                @if (state.host === player.id) { <span class="host">Ведущий</span> }
+              <span class="seat-name">{{ text.player(index + 1) }}
+                @if (state.you === player.id) { <span class="you">{{ text.you }}</span> }
+                @if (state.host === player.id) { <span class="host">{{ text.host }}</span> }
               </span>
-              <span class="presence" [class.online]="player.online">{{ player.online ? 'В сети' : 'Не в сети' }}</span>
+              <span class="presence" [class.online]="player.online">{{ player.online ? text.online : text.offline }}</span>
             } @else {
-              <span class="vacant">{{ state.turnNumber ? 'Не участвует' : 'Свободно' }}</span>
+              <span class="vacant">{{ state.turnNumber ? text.notPlaying : text.vacant }}</span>
             }
           </li>
         }
       </ol>
 
       @if (room.status() === 'idle') {
-        <button type="button" class="primary" (click)="room.join()">Подключиться снова</button>
+        <button type="button" class="primary" (click)="room.join()">{{ text.reconnect }}</button>
       } @else if (state.turnNumber) {
-        <button type="button" class="primary" [disabled]="state.turn !== state.you || !canAct()" (click)="room.action('pass')">Передать ход</button>
+        <button type="button" class="primary" [disabled]="state.turn !== state.you || !canAct()" (click)="room.action('pass')">{{ text.pass }}</button>
       } @else if (state.you === state.host) {
-        <button type="button" class="primary" [disabled]="!canStart()" (click)="room.action('start')">Начать партию</button>
-        @if (state.players.length < 2) { <p class="hint">Для начала нужно хотя бы два игрока.</p> }
+        <button type="button" class="primary" [disabled]="!canStart()" (click)="room.action('start')">{{ text.start }}</button>
+        @if (state.players.length < minPlayers) { <p class="hint">{{ text.minPlayers }}</p> }
         @else if (!canStart() && room.status() === 'connected' && room.pendingRevision() === null) {
-          <p class="hint">Ожидаем подключения всех участников.</p>
+          <p class="hint">{{ text.waitingForPlayers }}</p>
         }
       } @else {
-        <p class="hint">Ведущий начнёт партию, когда все соберутся.</p>
+        <p class="hint">{{ text.waitingForHost }}</p>
       }
     </section>
 
     @if (!state.turnNumber) {
       <section class="invite" aria-labelledby="invite-title">
-        <h2 id="invite-title">Пригласить друзей</h2>
+        <h2 id="invite-title">{{ text.invite }}</h2>
         <div class="invite-actions">
-          <input #link aria-label="Ссылка-приглашение" type="url" readonly [value]="invite()" (focus)="link.select()">
-          <button type="button" class="secondary" (click)="copyInvite(link)">{{ copied() ? 'Скопировано' : 'Копировать ссылку' }}</button>
+          <input #link [attr.aria-label]="text.inviteLink" type="url" readonly [value]="invite()" (focus)="link.select()">
+          <button type="button" class="secondary" (click)="copyInvite(link)">{{ copied() ? text.copied : text.copyLink }}</button>
         </div>
       </section>
     }
   } @else {
     <section class="heading entry" aria-labelledby="page-title">
       @if (room.id()) {
-        <h1 id="page-title">Вас пригласили</h1>
-        <p>Присоединяйтесь к игровой комнате как гость.</p>
+        <h1 id="page-title">{{ text.invited }}</h1>
+        <p>{{ text.joinHint }}</p>
       } @else {
-        <h1 id="page-title">Соберите друзей</h1>
-        <p>Создайте комнату и отправьте ссылку, чтобы сыграть вместе.</p>
+        <h1 id="page-title">{{ text.gatherFriends }}</h1>
+        <p>{{ text.createHint }}</p>
       }
 
       @if (room.api) {
         @if (room.id()) {
-          <button type="button" class="primary" [disabled]="room.busy()" (click)="room.join()">{{ room.busy() ? 'Подключаемся…' : 'Войти в комнату' }}</button>
+          <button type="button" class="primary" [disabled]="room.busy()" (click)="room.join()">{{ room.busy() ? text.connecting : text.join }}</button>
         } @else {
-          <button type="button" class="primary" [disabled]="room.busy()" (click)="room.create()">{{ room.busy() ? 'Создаём комнату…' : 'Создать комнату' }}</button>
+          <button type="button" class="primary" [disabled]="room.busy()" (click)="room.create()">{{ room.busy() ? text.creating : text.create }}</button>
         }
       } @else {
-        <p class="hint">Игровой сервер пока недоступен.</p>
+        <p class="hint">{{ text.unavailable }}</p>
       }
     </section>
   }
 
   @if (room.error(); as error) {
-    <p class="error" role="alert">{{ error }}</p>
+    <p class="error" role="alert">{{ text.errors[error] ?? text.errors.invalid }}</p>
   }
 </main>
