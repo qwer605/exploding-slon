@@ -1,6 +1,6 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { isRoomKey, ROOM_PROTOCOL } from '../shared/room';
-import type { RoomAction, RoomError, RoomEvent, RoomView } from '../shared/room';
+import type { RoomAction, RoomCommand, RoomError, RoomEvent, RoomView } from '../shared/room';
 
 declare const ROOM_API_URL: string | undefined;
 
@@ -44,13 +44,13 @@ export class RoomClient {
     if (id) void this.enter(id, 'join');
   }
 
-  action(type: RoomAction['type']): void {
+  action(command: RoomCommand): void {
     const state = this.state();
     if (!state || this.socket?.readyState !== WebSocket.OPEN || this.pendingRevision() !== null) return;
 
     this.error.set(null);
     this.pendingRevision.set(state.revision);
-    this.socket.send(JSON.stringify({ type, revision: state.revision } satisfies RoomAction));
+    this.socket.send(JSON.stringify({ ...command, revision: state.revision } satisfies RoomAction));
   }
 
   private async enter(id: string, mode: 'create' | 'join'): Promise<void> {

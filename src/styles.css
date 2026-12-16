@@ -173,7 +173,6 @@ p { line-height: 1.45; }
 }
 
 .seat:not(.empty-seat) { background: #f8f0e4; }
-.seat.active-seat { border-color: #efc3ae; background: var(--accent-soft); }
 
 .seat-number {
   display: grid;
@@ -188,7 +187,6 @@ p { line-height: 1.45; }
 }
 
 .empty-seat .seat-number { background: #f3eadc; }
-.active-seat .seat-number { background: var(--accent); color: #fff; }
 .seat-identity { display: grid; gap: 0.07rem; min-width: 0; }
 .seat-name { font-size: 0.94rem; font-weight: 750; line-height: 1.2; }
 .seat-roles { display: flex; flex-wrap: wrap; column-gap: 0.5rem; font-size: 0.72rem; color: var(--muted); }
@@ -272,6 +270,19 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 .hint { color: var(--muted); font-size: 0.85rem; }
+
+.rules {
+  width: min(100%, 41rem);
+  margin: 0.35rem 0 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.rules summary { min-height: 2.75rem; padding: 0.72rem 0.85rem; color: var(--ink); font-weight: 700; cursor: pointer; }
+.rules div { display: grid; gap: 0.5rem; padding: 0 0.85rem 0.75rem; }
 
 .error {
   padding: 0.55rem 0.75rem;

@@ -1,6 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
+import { isActionCard } from '../shared/game';
 import { isRoomKey, MAX_PLAYERS, MIN_PLAYERS, ROOM_PROTOCOL } from '../shared/room';
 import type { RoomAction, RoomError, RoomEvent } from '../shared/room';
+import { activePlayer, applyAction, createGame, gameView } from './game';
+import type { GameState } from './game';
 
 interface Env {
   ROOMS: DurableObjectNamespace<Room>;
@@ -16,6 +19,7 @@ interface RoomState {
   players: Seat[];
   turnNumber: number;
   revision: number;
+  game?: GameState;
 }
 
 const roomPath = /^\/rooms\/([^/]+)\/(create|join|socket)$/;
@@ -26,21 +30,31 @@ function roomError(error: RoomError, status: number): Response {
 }
 
 function parseAction(message: string | ArrayBuffer): RoomAction | undefined {
-  if (typeof message !== 'string' || message.length > 200) return;
+  if (typeof message !== 'string' || message.length > 250) return;
 
   try {
-    const action = JSON.parse(message) as Partial<RoomAction> | null;
-    if (action && (action.type === 'start' || action.type === 'pass') &&
-        typeof action.revision === 'number' && Number.isSafeInteger(action.revision)) {
-      return { type: action.type, revision: action.revision };
+    const data = JSON.parse(message) as {
+      type?: unknown; revision?: unknown; card?: unknown; target?: unknown; index?: unknown;
+    } | null;
+    if (!data || typeof data.revision !== 'number' || !Number.isSafeInteger(data.revision)) return;
+
+    const { type, revision, card, target, index } = data;
+    switch (type) {
+      case 'start':
+      case 'rematch':
+      case 'draw':
+      case 'keep':
+        return { type, revision };
+      case 'play':
+        if (isActionCard(card) && (target === undefined || isRoomKey(target))) return { type, revision, card, target };
+        return;
+      case 'bury':
+        if (index === 0 || index === 1) return { type, revision, index };
+        return;
     }
   } catch {
     return;
   }
-}
-
-function currentPlayer(room: RoomState): string | null {
-  return room.turnNumber ? room.players[(room.turnNumber - 1) % room.players.length].id : null;
 }
 
 export default {
@@ -82,7 +96,7 @@ export class Room extends DurableObject<Env> {
     if (!isRoomKey(body?.token)) return roomError('invalid', 400);
 
     const create = path.endsWith('/create');
-    const room = this.ctx.storage.kv.get<RoomState>('room');
+    const room = this.readRoom();
     if (!room && !create) return roomError('missing', 404);
 
     const state = room ?? { players: [], turnNumber: 0, revision: 0 };
@@ -105,7 +119,7 @@ export class Room extends DurableObject<Env> {
 
     const [protocol, session] = request.headers.get('Sec-WebSocket-Protocol')?.split(',').map((part) => part.trim()) ?? [];
     const token = session?.startsWith('session.') ? session.slice('session.'.length) : undefined;
-    const room = this.ctx.storage.kv.get<RoomState>('room');
+    const room = this.readRoom();
     const player = room?.players.find((seat) => seat.token === token);
     if (protocol !== ROOM_PROTOCOL || !player) return new Response(null, { status: 401 });
 
@@ -122,29 +136,47 @@ export class Room extends DurableObject<Env> {
 
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const action = parseAction(message);
-    const room = this.ctx.storage.kv.get<RoomState>('room');
+    const room = this.readRoom();
     const player = socket.deserializeAttachment() as string;
-    const error = !action || !room ? 'invalid' : this.checkAction(action, room, player);
+    const error = !action || !room ? 'invalid' : this.applyRoomAction(action, room, player);
     if (error || !room) {
       socket.send(JSON.stringify({ type: 'error', error: error ?? 'missing' } satisfies RoomEvent));
       if (error === 'stale') this.broadcast();
       return;
     }
 
-    room.turnNumber++;
     room.revision++;
     this.ctx.storage.kv.put('room', room);
     await this.ctx.storage.setAlarm(Date.now() + roomLifetime);
     this.broadcast();
   }
 
-  private checkAction(action: RoomAction, room: RoomState, player: string): RoomError | undefined {
+  private applyRoomAction(action: RoomAction, room: RoomState, player: string): RoomError | undefined {
     if (action.revision !== room.revision) return 'stale';
-    if (action.type === 'pass') return currentPlayer(room) === player ? undefined : 'notYourTurn';
+    if (action.type !== 'start' && action.type !== 'rematch') {
+      return room.game ? applyAction(room.game, player, action) : 'notReady';
+    }
+
     if (room.players[0].id !== player) return 'notHost';
-    if (room.turnNumber) return 'started';
+    if (action.type === 'start' && room.game) return 'started';
+    if (action.type === 'rematch' && !room.game?.winner) return 'notReady';
     const online = this.onlinePlayers();
     if (room.players.length < MIN_PLAYERS || room.players.some((seat) => !online.has(seat.id))) return 'notReady';
+
+    const startingIndex = action.type === 'rematch' && room.game
+      ? (room.game.turnIndex + 1) % room.players.length : 0;
+    room.game = createGame(room.players.map(({ id }) => id), startingIndex);
+    room.turnNumber = 1;
+  }
+
+  private readRoom(): RoomState | undefined {
+    const room = this.ctx.storage.kv.get<RoomState>('room');
+    if (room && room.turnNumber && !room.game) {
+      room.game = createGame(room.players.map(({ id }) => id), (room.turnNumber - 1) % room.players.length);
+      room.revision++;
+      this.ctx.storage.kv.put('room', room);
+    }
+    return room;
   }
 
   override webSocketClose(socket: WebSocket): void {
@@ -172,22 +204,27 @@ export class Room extends DurableObject<Env> {
   }
 
   private broadcast(exclude?: WebSocket): void {
-    const room = this.ctx.storage.kv.get<RoomState>('room');
+    const room = this.readRoom();
     if (!room) return;
 
     const sockets = this.openSockets(exclude);
     const online = this.onlinePlayers(sockets);
-    const players = room.players.map(({ id }) => ({ id, online: online.has(id) }));
+    const game = room.game;
+    const players = room.players.map(({ id }) => ({
+      id, online: online.has(id), handCount: game?.hands[id].length, eliminated: game?.eliminated.includes(id),
+    }));
     for (const socket of sockets) {
+      const you = socket.deserializeAttachment() as string;
       const event: RoomEvent = {
         type: 'state',
         room: {
           players,
-          you: socket.deserializeAttachment() as string,
+          you,
           host: players[0].id,
-          turn: currentPlayer(room),
-          turnNumber: room.turnNumber,
+          turn: game ? activePlayer(game) : null,
+          turnNumber: game?.turnNumber ?? 0,
           revision: room.revision,
+          game: game ? gameView(game, you) : undefined,
         },
       };
       socket.send(JSON.stringify(event));

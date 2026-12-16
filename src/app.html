@@ -1,4 +1,5 @@
 @let text = messages();
+@let play = gameMessages();
 
 <main class="shell">
   <header class="top">
@@ -14,17 +15,20 @@
   </header>
 
   @if (room.state(); as state) {
+    @let round = state.game;
     <section class="room-heading" aria-labelledby="page-title">
-      <h1 id="page-title">{{ state.turnNumber ? text.game : text.room }}</h1>
-      <p class="room-status" [class.is-game]="state.turnNumber > 0"
-        [class.is-your-turn]="state.turn === state.you && room.status() === 'connected'" aria-live="polite">
+      <h1 id="page-title">{{ round ? text.game : text.room }}</h1>
+      <p class="room-status" [class.is-game]="round"
+        [class.is-your-turn]="(state.turn === state.you || round?.winner === state.you) && room.status() === 'connected'" aria-live="polite">
         @if (room.busy()) {
           {{ text.reconnecting }}
         } @else if (room.status() === 'idle') {
           {{ text.disconnected }}
+        } @else if (round?.winner; as winner) {
+          {{ winner === state.you ? play.victory : play.winner(text.player(playerNumber(winner))) }}
         } @else if (state.turn === state.you) {
           {{ text.yourTurn }}
-        } @else if (state.turnNumber) {
+        } @else if (round) {
           {{ text.turn(state.turnNumber, turnPlayerNumber()) }}
         } @else {
           {{ text.seats(state.players.length, slots.length) }}
@@ -32,8 +36,11 @@
       </p>
     </section>
 
-    <div class="room-details" [class.has-invite]="!state.turnNumber">
-      @if (!state.turnNumber) {
+    @if (round) {
+      <app-game-table [room]="state" [game]="round" [language]="language()" [enabled]="canAct()"
+        (command)="room.action($event)" />
+    } @else {
+      <div class="room-details has-invite">
         <section class="panel invite" aria-labelledby="invite-title">
           <h2 id="invite-title">{{ text.invite }}</h2>
           <div class="invite-actions">
@@ -43,35 +50,33 @@
             </button>
           </div>
         </section>
-      }
-
-      <section class="panel" aria-labelledby="players-title">
-        <h2 id="players-title">{{ text.players }}</h2>
-        <ol class="seats">
-          @for (index of state.turnNumber ? slots.slice(0, state.players.length) : slots; track index) {
-            @let player = state.players[index];
-            <li class="seat" [class.active-seat]="player && state.turn === player.id" [class.empty-seat]="!player">
-              <span class="seat-number" aria-hidden="true">{{ index + 1 }}</span>
-              @if (player) {
-                <span class="seat-identity">
-                  <span class="seat-name">{{ text.player(index + 1) }}</span>
-                  @if (state.you === player.id || state.host === player.id) {
-                    <span class="seat-roles">
-                      @if (state.you === player.id) { <span class="you">{{ text.you }}</span> }
-                      @if (state.host === player.id) { <span>{{ text.host }}</span> }
-                    </span>
-                  }
-                </span>
-                <span class="presence" [class.online]="player.online">{{ player.online ? text.online : text.offline }}</span>
-              } @else {
-                <span class="vacant">{{ text.vacant }}</span>
-              }
-            </li>
-          }
-        </ol>
-      </section>
-
-    </div>
+        <section class="panel" aria-labelledby="players-title">
+          <h2 id="players-title">{{ text.players }}</h2>
+          <ol class="seats">
+            @for (index of slots; track index) {
+              @let player = state.players[index];
+              <li class="seat" [class.empty-seat]="!player">
+                <span class="seat-number" aria-hidden="true">{{ index + 1 }}</span>
+                @if (player) {
+                  <span class="seat-identity">
+                    <span class="seat-name">{{ text.player(index + 1) }}</span>
+                    @if (state.you === player.id || state.host === player.id) {
+                      <span class="seat-roles">
+                        @if (state.you === player.id) { <span class="you">{{ text.you }}</span> }
+                        @if (state.host === player.id) { <span>{{ text.host }}</span> }
+                      </span>
+                    }
+                  </span>
+                  <span class="presence" [class.online]="player.online">{{ player.online ? text.online : text.offline }}</span>
+                } @else {
+                  <span class="vacant">{{ text.vacant }}</span>
+                }
+              </li>
+            }
+          </ol>
+        </section>
+      </div>
+    }
   } @else {
     <section class="entry" aria-labelledby="page-title">
       <div class="entry-copy">
@@ -90,6 +95,11 @@
     </section>
   }
 
+  <details class="rules">
+    <summary>{{ play.rules }}</summary>
+    <div><p>{{ play.setup }}</p><p>{{ play.turn }}</p><p>{{ play.survival }}</p></div>
+  </details>
+
   <div class="action-bar">
     @if (room.error(); as error) {
       <p class="error" role="alert">{{ text.errors[error] ?? text.errors.invalid }}</p>
@@ -98,14 +108,28 @@
     @if (room.state(); as state) {
       @if (room.status() === 'idle') {
         <button type="button" class="primary" (click)="room.join()">{{ text.reconnect }}</button>
-      } @else if (state.turnNumber) {
-        <button type="button" class="primary" [disabled]="state.turn !== state.you || !canAct()" (click)="room.action('pass')">{{ text.pass }}</button>
+      } @else if (state.game; as round) {
+        @if (round.winner) {
+          @if (state.you === state.host) {
+            @if (!canStart() && room.status() === 'connected' && room.pendingRevision() === null) {
+              <p class="hint">{{ text.waitingForPlayers }}</p>
+            }
+            <button type="button" class="primary" [disabled]="!canStart()" (click)="room.action({ type: 'rematch' })">{{ play.again }}</button>
+          } @else {
+            <p class="hint">{{ play.waitingRematch }}</p>
+          }
+        } @else if (outOfRound()) {
+          <p class="hint">{{ play.knockedOut }}</p>
+        } @else {
+          <button type="button" class="primary" [disabled]="state.turn !== state.you || round.waitingForScout || !canAct()"
+            (click)="room.action({ type: 'draw' })">{{ play.draw }}</button>
+        }
       } @else if (state.you === state.host) {
         @if (state.players.length < minPlayers) { <p class="hint">{{ text.minPlayers }}</p> }
         @else if (!canStart() && room.status() === 'connected' && room.pendingRevision() === null) {
           <p class="hint">{{ text.waitingForPlayers }}</p>
         }
-        <button type="button" class="primary" [disabled]="!canStart()" (click)="room.action('start')">{{ text.start }}</button>
+        <button type="button" class="primary" [disabled]="!canStart()" (click)="room.action({ type: 'start' })">{{ text.start }}</button>
       } @else {
         <p class="hint">{{ text.waitingForHost }}</p>
       }

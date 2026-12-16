@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { MAX_PLAYERS, MIN_PLAYERS } from '../shared/room';
+import { GameTable } from './game-table';
+import { gameCopy } from './game-copy';
 import { RoomClient } from './room-client';
 import { languages, readLanguage, saveLanguage, translations } from './translations';
 import type { Language } from './translations';
@@ -8,6 +10,7 @@ import type { Language } from './translations';
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [GameTable],
   templateUrl: './app.html',
 })
 class App {
@@ -15,6 +18,7 @@ class App {
   readonly languages = languages;
   readonly language = signal(readLanguage());
   readonly messages = computed(() => translations[this.language()]);
+  readonly gameMessages = computed(() => gameCopy[this.language()]);
   readonly minPlayers = MIN_PLAYERS;
   readonly slots = Array.from({ length: MAX_PLAYERS }, (_, index) => index);
   readonly copied = signal(false);
@@ -27,6 +31,10 @@ class App {
   readonly turnPlayerNumber = computed(() => {
     const state = this.room.state();
     return state ? state.players.findIndex((player) => player.id === state.turn) + 1 : 0;
+  });
+  readonly outOfRound = computed(() => {
+    const state = this.room.state();
+    return state?.players.some((player) => player.id === state.you && player.eliminated) ?? false;
   });
   readonly canStart = computed(() => {
     const state = this.room.state();
@@ -43,6 +51,10 @@ class App {
   setLanguage(language: Language): void {
     this.language.set(language);
     saveLanguage(language);
+  }
+
+  playerNumber(id: string): number {
+    return (this.room.state()?.players.findIndex((player) => player.id === id) ?? -1) + 1;
   }
 
   canAct(): boolean {

@@ -1,6 +1,10 @@
 # Exploding Slon
 
-An Angular game lobby for two to five players. The host invites guests by link and starts the game. Players can pass their turn and reconnect to their seat after reloading.
+An original online card game for two to five players. The host invites guests by link and starts the game. Players can reconnect to their seat after reloading.
+
+Each player starts with five action cards and one Shelter. Play any number of action cards, then draw to finish your turn. The deck contains one fewer Stampede than players. Drawing a Stampede uses up a Shelter automatically and returns the hazard to the lower half of the deck. Players without Shelter are eliminated. The last player standing wins.
+
+Scout lets you look ahead and change the order, Side Step ends your turn without drawing, and Drumbeat gives the next player two draws. Carousel mixes the top five cards, Trunk Trade swaps random cards, and Salvage recovers the latest eligible action from the discard pile.
 
 ## Run locally
 

@@ -1,0 +1,110 @@
+@let labels = copy();
+@let common = text();
+@let round = game();
+@let state = room();
+
+<ol class="table-players" [attr.aria-label]="common.players">
+  @for (player of state.players; track player.id; let number = $index) {
+    <li [class.table-active]="state.turn === player.id" [class.table-out]="player.eliminated"
+      [attr.aria-current]="state.turn === player.id ? 'true' : null">
+      <strong>{{ common.player(number + 1) }}</strong>
+      @if (state.you === player.id) { <span class="table-you">{{ common.you }}</span> }
+      <small>{{ player.eliminated ? labels.out : labels.handSize(player.handCount ?? 0) }}</small>
+      @if (!player.online && !player.eliminated) { <small class="table-offline">{{ common.offline }}</small> }
+    </li>
+  }
+</ol>
+
+<div class="game-piles">
+  <div class="pile draw-pile">
+    <span>{{ labels.deck }}</span>
+    <strong>{{ round.deckCount }}</strong>
+  </div>
+  @if (round.discardTop; as card) {
+    <button class="pile discard-pile" type="button" (click)="openCard(card, false)">
+      <img [src]="'assets/cards/' + card + '.webp'" alt="">
+      <span>{{ labels.discard }} · {{ round.discardCount }}</span>
+      <strong>{{ labels.cards[card].name }}</strong>
+    </button>
+  } @else {
+    <div class="pile discard-pile"><span>{{ labels.discard }}</span><strong>0</strong></div>
+  }
+</div>
+
+<div class="game-status" aria-live="polite">
+  <p>{{ lastAction() }}</p>
+  @if (!round.winner) {
+    <span>{{ labels.drawCount(round.drawsLeft) }}</span>
+    @if (round.doubleNext) { <span>{{ labels.doubleNext }}</span> }
+  }
+</div>
+
+@if (round.scoutCards.length) {
+  <section class="panel scouting" aria-labelledby="scout-title">
+    <h2 id="scout-title">{{ labels.scoutTitle }}</h2>
+    <div class="scout-grid">
+      @for (card of round.scoutCards; track $index) {
+        <button type="button" class="scout-card" [disabled]="!enabled()"
+          [attr.aria-label]="labels.bury(labels.cards[card].name)" (click)="command.emit({ type: 'bury', index: $first ? 0 : 1 })">
+          <img [src]="'assets/cards/' + card + '.webp'" alt="">
+          <strong>{{ labels.cards[card].name }}</strong>
+          <span>{{ labels.bury(labels.cards[card].name) }}</span>
+        </button>
+      }
+    </div>
+    <button type="button" class="secondary keep" [disabled]="!enabled()" (click)="command.emit({ type: 'keep' })">{{ labels.keep }}</button>
+  </section>
+} @else if (round.waitingForScout) {
+  <p class="hint">{{ labels.scoutWaiting }}</p>
+}
+
+<section class="hand" aria-labelledby="hand-title">
+  <h2 id="hand-title">{{ labels.hand }}</h2>
+  @if (hand().length) {
+    <div class="hand-grid">
+      @for (item of hand(); track item.card) {
+        <button type="button" class="hand-card" (click)="openCard(item.card, true)">
+          <span class="hand-art">
+            <img [src]="'assets/cards/' + item.card + '.webp'" alt="">
+            @if (item.count > 1) { <span class="card-count">×{{ item.count }}</span> }
+          </span>
+          <strong>{{ labels.cards[item.card].name }}</strong>
+        </button>
+      }
+    </div>
+  } @else {
+    <p class="hint">{{ labels.emptyHand }}</p>
+  }
+</section>
+
+<dialog #cardDialog class="card-dialog" aria-labelledby="card-title" (close)="selected.set(null)">
+  <button type="button" class="secondary close-card" autofocus (click)="closeCard()">{{ labels.close }}</button>
+  @if (selected(); as detail) {
+    <div class="card-detail">
+      <img [src]="'assets/cards/' + detail.card + '.webp'" alt="">
+      <div>
+        <h2 id="card-title">{{ labels.cards[detail.card].name }}</h2>
+        <p>{{ labels.cards[detail.card].effect }}</p>
+      </div>
+    </div>
+    @let card = detail.card;
+    @if (detail.fromHand && isActionCard(card) && active()) {
+      @if (card === 'trade') {
+        @if (tradeTargets().length) {
+          <fieldset>
+            <legend>{{ labels.target }}</legend>
+            @for (player of tradeTargets(); track player.id) {
+              <label>
+                <input type="radio" name="trade-target" (change)="target.set(player.id)">
+                {{ playerName(player.id) }}
+              </label>
+            }
+          </fieldset>
+        } @else {
+          <p class="hint">{{ labels.noTargets }}</p>
+        }
+      }
+      <button type="button" class="primary play-card" [disabled]="card === 'trade' && !target()" (click)="play(card)">{{ labels.play }}</button>
+    }
+  }
+</dialog>
